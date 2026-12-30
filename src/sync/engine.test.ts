@@ -283,3 +283,18 @@ describe('connecting to a folder that already holds a budget', () => {
     expect(await snapshots(b.store)).toBeGreaterThan(0);
   });
 });
+
+describe('connecting again after deleting the budget', () => {
+  it('brings it back from the cloud and deletes nothing', async () => {
+    const folder = cloud();
+    const a = await device('A', folder);
+    await a.store.put('spend', { amount: 9 });
+    await a.sync();
+    for (const choice of ['cloud', 'merge'] as const) {
+      await a.store.wipe();
+      expect(await a.live()).toEqual([]);
+      await a.connect(choice);
+      expect(await a.live()).toEqual([{ amount: 9 }]);
+    }
+  });
+});

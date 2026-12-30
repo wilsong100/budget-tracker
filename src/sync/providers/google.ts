@@ -13,6 +13,7 @@ import {
 const AUTHORIZE = 'https://accounts.google.com/o/oauth2/v2/auth';
 const SCOPE = 'https://www.googleapis.com/auth/drive.appdata';
 const FILES = 'https://www.googleapis.com/drive/v3/files';
+const ABOUT = 'https://www.googleapis.com/drive/v3/about?fields=user(permissionId)';
 const UPLOAD = 'https://www.googleapis.com/upload/drive/v3/files';
 const BOUNDARY = 'budget-planner-boundary';
 
@@ -43,7 +44,11 @@ export function google(options: SignInOptions): SignIn {
       const reply = new URLSearchParams(url.hash.slice(1));
       const accessToken = reply.get('access_token');
       if (!accessToken) throw new AuthError();
+      const about = (await (
+        await check(await request(ABOUT, { headers: { Authorization: `Bearer ${accessToken}` } }))
+      ).json()) as { user?: { permissionId?: string } };
       return {
+        account: about.user?.permissionId ?? null,
         accessToken,
         refreshToken: null,
         expiresAt: now() + Number(reply.get('expires_in') ?? 3600) * 1000,

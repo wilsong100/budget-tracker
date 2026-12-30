@@ -23,7 +23,8 @@ const header = (c: Call, name: string) => new Headers(c.init.headers).get(name);
 
 describe('Dropbox', () => {
   it('signs in with PKCE and no secret', async () => {
-    const { calls, fetch } = fake([json({ access_token: 'a', refresh_token: 'r', expires_in: 1 })]);
+    const reply = { access_token: 'a', refresh_token: 'r', expires_in: 1, account_id: 'dbid:1' };
+    const { calls, fetch } = fake([json(reply)]);
     const p = dropbox({ clientId: 'key', redirectUri: REDIRECT, fetch, now: () => 0 });
     const start = await p.startSignIn('state1');
     const url = new URL(start.url);
@@ -34,7 +35,12 @@ describe('Dropbox', () => {
     expect(url.searchParams.get('code_challenge')).not.toBe(start.verifier);
 
     const auth = await p.finishSignIn(new URL(`${REDIRECT}?code=c&state=state1`), start.verifier);
-    expect(auth).toEqual({ accessToken: 'a', refreshToken: 'r', expiresAt: 1000 });
+    expect(auth).toEqual({
+      accessToken: 'a',
+      refreshToken: 'r',
+      expiresAt: 1000,
+      account: 'dbid:1',
+    });
     const body = new URLSearchParams(String(calls[0]!.init.body));
     expect(body.get('code_verifier')).toBe(start.verifier);
     expect(body.has('client_secret')).toBe(false);
@@ -53,11 +59,19 @@ describe('Dropbox', () => {
     ]);
     let saved;
     const p = dropbox({ clientId: 'key', redirectUri: REDIRECT, fetch, now: () => 10_000 });
-    const session = p.session({ accessToken: 'old', refreshToken: 'r', expiresAt: 0 }, (a) => {
-      saved = a;
-    });
+    const session = p.session(
+      { accessToken: 'old', refreshToken: 'r', expiresAt: 0, account: null },
+      (a) => {
+        saved = a;
+      },
+    );
     expect(await session.list()).toEqual([{ name: 'device-x.json', rev: '9' }]);
-    expect(saved).toEqual({ accessToken: 'new', refreshToken: 'r', expiresAt: 110_000 });
+    expect(saved).toEqual({
+      accessToken: 'new',
+      refreshToken: 'r',
+      expiresAt: 110_000,
+      account: null,
+    });
     expect(await session.pull('device-x.json')).toBe('text');
     await session.push('device-y.json', 'é');
     await session.remove('device-x.json');
@@ -71,7 +85,10 @@ describe('Dropbox', () => {
   it('asks to reconnect when the token is refused', async () => {
     const { fetch } = fake([json({}, 401)]);
     const p = dropbox({ clientId: 'key', redirectUri: REDIRECT, fetch, now: () => 0 });
-    const session = p.session({ accessToken: 'a', refreshToken: null, expiresAt: 5 }, () => {});
+    const session = p.session(
+      { accessToken: 'a', refreshToken: null, expiresAt: 5, account: null },
+      () => {},
+    );
     await expect(session.list()).rejects.toBeInstanceOf(AuthError);
   });
 });
@@ -84,7 +101,7 @@ describe('Google Drive', () => {
   };
 
   it('asks only for the app data folder, with no secret', async () => {
-    const { p, calls } = make([]);
+    const { p, calls } = make([json({ user: { permissionId: '42' } })]);
     const start = await p.startSignIn('s');
     const url = new URL(start.url);
     expect(url.searchParams.get('scope')).toBe('https://www.googleapis.com/auth/drive.appdata');
@@ -93,13 +110,23 @@ describe('Google Drive', () => {
       new URL(`${REDIRECT}#access_token=t&expires_in=2&state=s`),
       null,
     );
-    expect(auth).toEqual({ accessToken: 't', refreshToken: null, expiresAt: 2000 });
-    expect(calls).toEqual([]);
+    expect(auth).toEqual({
+      accessToken: 't',
+      refreshToken: null,
+      expiresAt: 2000,
+      account: '42',
+    });
+    expect(calls.map((c) => c.url)).toEqual([
+      'https://www.googleapis.com/drive/v3/about?fields=user(permissionId)',
+    ]);
   });
 
   it('asks to reconnect once the short-lived token runs out, without calling Google', async () => {
     const { p, calls } = make([], 10);
-    const session = p.session({ accessToken: 't', refreshToken: null, expiresAt: 5 }, () => {});
+    const session = p.session(
+      { accessToken: 't', refreshToken: null, expiresAt: 5, account: null },
+      () => {},
+    );
     await expect(session.list()).rejects.toBeInstanceOf(AuthError);
     expect(calls).toEqual([]);
   });
@@ -113,7 +140,10 @@ describe('Google Drive', () => {
       json({ id: '1' }),
       new Response(null, { status: 204 }),
     ]);
-    const session = p.session({ accessToken: 't', refreshToken: null, expiresAt: 5 }, () => {});
+    const session = p.session(
+      { accessToken: 't', refreshToken: null, expiresAt: 5, account: null },
+      () => {},
+    );
     await session.push('device-x.json', 'one');
     expect(calls[1]!.url).toContain('uploadType=multipart');
     expect(String(calls[1]!.init.body)).toContain('appDataFolder');

@@ -222,7 +222,7 @@ export async function clearEverything(): Promise<boolean> {
     // Even if the sync module never loaded: these deletions must not reach other devices.
     await s.forgetSync();
     setSyncHealth(null);
-    await s.restoreRecords([]);
+    await s.wipe();
   });
 }
 

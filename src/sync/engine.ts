@@ -82,9 +82,9 @@ function parseDeviceFile(text: string): DeviceFile | null {
   };
 }
 
-export async function otherFiles(run: SyncRun): Promise<RemoteFile[]> {
-  const mine = fileName(run.store.deviceId);
-  return (await run.provider.list()).filter((f) => isDeviceFile(f.name) && f.name !== mine);
+/** Every device's file, ours included: we may have synced before and since lost or cleared. */
+export async function cloudFiles(run: SyncRun): Promise<RemoteFile[]> {
+  return (await run.provider.list()).filter((f) => isDeviceFile(f.name));
 }
 
 export async function syncOnce(run: SyncRun): Promise<SyncState> {
@@ -143,6 +143,12 @@ function covers(file: KnownFile, record: StoredRecord): boolean {
 export async function connectWith(run: SyncRun, choice: ConnectChoice): Promise<SyncState> {
   const { store, provider } = run;
   await store.snapshot();
+  if (choice !== 'cloud') {
+    // Take our own earlier file in, or the first upload would overwrite it unread.
+    const mine = fileName(store.deviceId);
+    if ((await cloudFiles(run)).some((f) => f.name === mine))
+      await store.applyRemote(parseDeviceFile(await provider.pull(mine))?.records ?? []);
+  }
   if (choice === 'device') {
     // Take the cloud's records in, then put ours back as a new, deliberate change.
     const local = await store.allRecords();
@@ -152,7 +158,7 @@ export async function connectWith(run: SyncRun, choice: ConnectChoice): Promise<
   }
   if (choice === 'cloud') {
     const merged = new Map<string, StoredRecord>();
-    for (const { name } of await otherFiles(run)) {
+    for (const { name } of await cloudFiles(run)) {
       for (const record of parseDeviceFile(await provider.pull(name))?.records ?? []) {
         const held = merged.get(record.id);
         merged.set(record.id, held ? mergeRecords(held, record) : record);

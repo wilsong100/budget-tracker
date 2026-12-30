@@ -492,6 +492,27 @@ export class BudgetStore {
     await this.db.outbox.where(':id').belowOrEqual(upTo).delete();
   }
 
+  // ---- deleting everything ----
+
+  /**
+   * "Delete my budget": removes it from this device, keeping a copy under "Undo a bad day".
+   * Unlike deleting one thing this leaves no tombstones, which sync would later carry to the
+   * other devices, and the marker goes too, so an empty database isn't taken for a lost one.
+   */
+  async wipe(): Promise<void> {
+    await this.db.transaction('rw', this.allTables, async () => {
+      const current = await this.db.records.toArray();
+      const snapshot =
+        current.length > 0
+          ? await this.snapshotWrites('beforeRestore', current, this.migrations.currentVersion)
+          : [];
+      await issue([...snapshot, () => this.db.records.clear(), () => this.db.outbox.clear()]);
+    });
+    this.marker?.clear();
+    this.channel?.postMessage('changed');
+    this.emit();
+  }
+
   // ---- snapshots ----
 
   async listSnapshots(): Promise<SnapshotSummary[]> {

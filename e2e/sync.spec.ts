@@ -6,10 +6,19 @@ import { completeSetup, openApp } from './helpers';
 interface Folder {
   files: Map<string, { text: string; rev: number }>;
   rev: number;
+  /** The account signing in, and whether its token is being refused. */
+  account: string;
+  refused: boolean;
   /** Requests to our own site that carried anything. */
   sentToUs: string[];
 }
-const newFolder = (): Folder => ({ files: new Map(), rev: 0, sentToUs: [] });
+const newFolder = (): Folder => ({
+  files: new Map(),
+  rev: 0,
+  account: 'dbid:one',
+  refused: false,
+  sentToUs: [],
+});
 
 async function licensed(context: BrowserContext, folder: Folder) {
   // No service worker here, so every request can be intercepted. (Blocking them outright would
@@ -56,8 +65,15 @@ async function licensed(context: BrowserContext, folder: Folder) {
       });
     const path = new URL(request.url()).pathname;
     const arg = () => JSON.parse(request.headers()['dropbox-api-arg']!) as { path: string };
-    if (path.endsWith('/token'))
-      return reply({ access_token: 'a', refresh_token: 'r', expires_in: 14_400 });
+    if (path.endsWith('/token')) {
+      return reply({
+        access_token: 'a',
+        refresh_token: 'r',
+        expires_in: 14_400,
+        account_id: folder.account,
+      });
+    }
+    if (folder.refused) return route.fulfill({ status: 401, headers: cors });
     if (path.endsWith('/list_folder')) {
       return reply({
         has_more: false,
@@ -201,4 +217,51 @@ test('deleting while the sync module is unavailable still stops syncing', async 
   await page.reload();
   await expect(page.getByRole('button', { name: 'Connect Dropbox' })).toBeVisible();
   expect([...folder.files.values()][0]!.text).toBe(before);
+});
+
+test('connecting again after deleting brings the budget back, and deletes nothing', async ({
+  page,
+  context,
+}) => {
+  const folder = newFolder();
+  await licensed(context, folder);
+  await openApp(page);
+  await completeSetup(page);
+  await connectFromSettings(page);
+  await synced(page);
+
+  await page.getByRole('button', { name: 'Delete my budget…' }).click();
+  await page.getByRole('button', { name: 'Delete my budget', exact: true }).click();
+  await page.getByRole('button', { name: 'Connect Dropbox' }).click();
+
+  await page.getByRole('link', { name: 'Bills', exact: true }).click();
+  await expect(page.getByText('Energy').first()).toBeVisible();
+  expect([...folder.files.values()][0]!.text).toContain('Energy');
+  expect([...folder.files.values()][0]!.text).not.toContain('"deleted":1');
+});
+
+test('reconnecting with a different account sends it nothing', async ({ page, context }) => {
+  const folder = newFolder();
+  await licensed(context, folder);
+  await openApp(page);
+  await completeSetup(page);
+  await connectFromSettings(page);
+  await synced(page);
+
+  folder.refused = true;
+  await page.getByRole('button', { name: 'Sync now' }).click();
+  await expect(page.getByRole('button', { name: 'Reconnect Dropbox' })).toBeVisible();
+  folder.refused = false;
+  folder.account = 'dbid:two';
+  const before = folder.rev;
+  await page.getByRole('button', { name: 'Reconnect Dropbox' }).click();
+
+  await expect(page.getByText(/different Dropbox account/)).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Reconnect Dropbox' })).toBeVisible();
+  expect(folder.rev).toBe(before);
+
+  folder.account = 'dbid:one';
+  await page.getByRole('button', { name: 'Reconnect Dropbox' }).click();
+  await synced(page);
+  await expect(page.getByRole('button', { name: 'Sync now' })).toBeVisible();
 });

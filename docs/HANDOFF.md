@@ -28,6 +28,8 @@ ISA allowance tracker (`isaAllowance` exists in the domain), online refresh of b
 ## Notes
 
 - Google tokens last an hour with no refresh token, so users see "Reconnect Google Drive". Google calls the redirect token flow legacy.
+- "Delete my budget" uses `store.wipe()`, which leaves no tombstones. Never clear a budget with tombstones: sync carries them to every device.
+- A reconnect only resumes if the account id matches.
 - Device names come from each device's own file; there is no separate `manifest.json`.
 - On iPhone the Home Screen app's storage is separate from Safari's, and a sign-in redirect may open in Safari. Check on a real phone.
 - In e2e tests, block service worker registration rather than the whole API, and wait for the Spend heading before typing.

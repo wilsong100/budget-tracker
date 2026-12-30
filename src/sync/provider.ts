@@ -28,6 +28,8 @@ export interface Auth {
   accessToken: string;
   refreshToken: string | null;
   expiresAt: number;
+  /** Which account this is, so a reconnect can't quietly move the budget to another. */
+  account: string | null;
 }
 
 export interface SignIn {

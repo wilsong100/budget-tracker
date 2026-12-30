@@ -1,9 +1,9 @@
 // Runs sync for the app: sign-in, when to sync, and what to show. One operation at a time,
 // across tabs too.
 import {
+  cloudFiles,
   connectWith,
   devicesIn,
-  otherFiles,
   removeDevice,
   syncOnce,
   type ConnectChoice,
@@ -11,7 +11,14 @@ import {
   type SyncRun,
   type SyncState,
 } from './engine';
-import { AuthError, type Auth, type ProviderId, type SignIn, type SyncProvider } from './provider';
+import {
+  AuthError,
+  PROVIDER_NAMES,
+  type Auth,
+  type ProviderId,
+  type SignIn,
+  type SyncProvider,
+} from './provider';
 import type { BudgetStore } from '../storage/store';
 
 export interface SyncStatus {
@@ -42,6 +49,8 @@ interface Saved {
   state: SyncState;
   lastSyncedAt: number | null;
   choosing: boolean;
+  /** Set when someone reconnected with another account: nothing syncs until that's put right. */
+  wrongAccount?: boolean;
 }
 
 interface PendingSignIn {
@@ -53,6 +62,8 @@ interface PendingSignIn {
 const AFTER_CHANGE_MS = 5_000;
 const EVERY_MS = 120_000;
 const EMPTY: SyncState = { files: {}, uploaded: null };
+const wrongAccountMessage = (provider: ProviderId) =>
+  `That’s a different ${PROVIDER_NAMES[provider]} account, so nothing was synced. Reconnect with the one you used before, or disconnect first.`;
 
 export interface SyncController {
   connect(provider: ProviderId): Promise<void>;
@@ -120,7 +131,7 @@ export async function startController(env: SyncEnvironment): Promise<SyncControl
         deviceName: env.deviceName,
         now,
       });
-      await persist({ ...saved, state, lastSyncedAt: now, choosing: false });
+      await persist({ ...saved, state, lastSyncedAt: now, choosing: false, wrongAccount: false });
       show({ phase: 'idle' });
     } catch (error) {
       if (error instanceof AuthError) show({ phase: 'reconnect' });
@@ -132,7 +143,7 @@ export async function startController(env: SyncEnvironment): Promise<SyncControl
   const syncNow = () =>
     serially(async () => {
       const saved = await load();
-      if (saved && !saved.choosing) await run(syncOnce);
+      if (saved && !saved.choosing && !saved.wrongAccount) await run(syncOnce);
     });
 
   /** The second half of signing in, after the provider sends the browser back. */
@@ -154,8 +165,11 @@ export async function startController(env: SyncEnvironment): Promise<SyncControl
     }
     const before = await load();
     if (before?.provider === pending.provider && !before.choosing) {
-      await persist({ ...before, auth });
-      return false; // A reconnect: carry on as before.
+      const same = auth.account !== null && auth.account === before.auth.account;
+      await persist(
+        same ? { ...before, auth, wrongAccount: false } : { ...before, wrongAccount: true },
+      );
+      return false; // A reconnect: nothing else changes.
     }
     const saved: Saved = {
       provider: pending.provider,
@@ -171,17 +185,19 @@ export async function startController(env: SyncEnvironment): Promise<SyncControl
   async function firstSync(): Promise<void> {
     const saved = await load();
     if (!saved) return;
+    // With no budget of its own, this device takes the cloud's, whatever it may once have held.
+    const choice = env.isSetUp() ? 'merge' : 'cloud';
     if (env.isSetUp()) {
       try {
         const provider = session(saved);
-        const others = await otherFiles({
+        const held = await cloudFiles({
           store,
           provider,
           state: saved.state,
           deviceName: env.deviceName,
           now: Date.now(),
         });
-        if (others.length > 0) {
+        if (held.length > 0) {
           await persist({ ...saved, choosing: true });
           show({ phase: 'choose' });
           return;
@@ -190,7 +206,7 @@ export async function startController(env: SyncEnvironment): Promise<SyncControl
         // Fall through: run() reports what went wrong. Merge is the safe default.
       }
     }
-    await run((r) => connectWith(r, 'merge'));
+    await run((r) => connectWith(r, choice));
   }
 
   const isNew = await serially(async () => (env.returnUrl ? finishSignIn(env.returnUrl) : false));
@@ -200,7 +216,8 @@ export async function startController(env: SyncEnvironment): Promise<SyncControl
       provider: saved.provider,
       lastSyncedAt: saved.lastSyncedAt,
       devices: devicesIn(saved.state),
-      phase: saved.choosing ? 'choose' : 'idle',
+      phase: saved.choosing ? 'choose' : saved.wrongAccount ? 'reconnect' : 'idle',
+      message: saved.wrongAccount ? wrongAccountMessage(saved.provider) : null,
     });
   } else show({});
 

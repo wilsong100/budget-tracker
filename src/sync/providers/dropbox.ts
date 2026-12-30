@@ -24,6 +24,7 @@ interface TokenReply {
   access_token: string;
   refresh_token?: string;
   expires_in: number;
+  account_id?: string;
 }
 
 export function dropbox(options: SignInOptions): SignIn {
@@ -31,7 +32,10 @@ export function dropbox(options: SignInOptions): SignIn {
   const request = options.fetch ?? ((...args) => globalThis.fetch(...args));
   const now = options.now ?? Date.now;
 
-  async function token(params: Record<string, string>, refresh: string | null): Promise<Auth> {
+  async function token(
+    params: Record<string, string>,
+    previous: Pick<Auth, 'refreshToken' | 'account'>,
+  ): Promise<Auth> {
     const response = await request(TOKEN, {
       method: 'POST',
       headers: { 'Content-Type': 'application/x-www-form-urlencoded' },
@@ -42,8 +46,9 @@ export function dropbox(options: SignInOptions): SignIn {
     const reply = (await (await check(response)).json()) as TokenReply;
     return {
       accessToken: reply.access_token,
-      refreshToken: reply.refresh_token ?? refresh,
+      refreshToken: reply.refresh_token ?? previous.refreshToken,
       expiresAt: now() + reply.expires_in * 1000,
+      account: reply.account_id ?? previous.account,
     };
   }
 
@@ -73,7 +78,7 @@ export function dropbox(options: SignInOptions): SignIn {
           code_verifier: verifier,
           redirect_uri: redirectUri,
         },
-        null,
+        { refreshToken: null, account: null },
       );
     },
     session(initial, saveAuth) {
@@ -83,7 +88,7 @@ export function dropbox(options: SignInOptions): SignIn {
         if (auth.refreshToken && auth.expiresAt - 60_000 < now()) {
           auth = await token(
             { grant_type: 'refresh_token', refresh_token: auth.refreshToken },
-            auth.refreshToken,
+            auth,
           );
           saveAuth(auth);
         }
