@@ -1,4 +1,5 @@
 import { Band } from '../components';
+import { HomeScreenGuide } from '../HomeScreenGuide';
 import { exampleHousehold } from '../example';
 import { save, stamp, today } from '../state';
 
@@ -23,6 +24,7 @@ export function Welcome({ onStart }: { onStart: () => void }) {
         </div>
       </Band>
       <div class="wrap">
+        <HomeScreenGuide hasBudget={false} />
         <div class="panel">
           <h2>Your budget stays on this device</h2>
           <p>

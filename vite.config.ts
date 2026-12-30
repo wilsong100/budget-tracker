@@ -1,3 +1,5 @@
+import { createHash } from 'node:crypto';
+import { readFileSync, readdirSync } from 'node:fs';
 import type { Plugin } from 'vite';
 import { defineConfig, type ViteUserConfig as UserConfig } from 'vitest/config';
 import preact from '@preact/preset-vite';
@@ -31,6 +33,56 @@ function siteFonts(): Plugin {
       },
       { tag: 'link', attrs: { rel: 'stylesheet', href }, injectTo: 'head' },
     ],
+  };
+}
+
+/**
+ * What makes the hosted app installable and able to open offline: the manifest, the icons and a
+ * service worker listing this build's files. Never part of the offline file.
+ */
+function installable(): Plugin {
+  const link = (rel: string, href: string) => ({
+    tag: 'link',
+    attrs: { rel, href: `${WEB_BASE}${href}` },
+    injectTo: 'head' as const,
+  });
+  return {
+    name: 'installable',
+    transformIndexHtml: () => [
+      link('manifest', 'manifest.webmanifest'),
+      link('icon', 'icons/icon-192.png'),
+      link('apple-touch-icon', 'icons/apple-touch-icon.png'),
+    ],
+    generateBundle: {
+      order: 'post',
+      handler(_options, bundle) {
+        const publicFiles = [
+          'manifest.webmanifest',
+          ...readdirSync('public/icons').map((name) => `icons/${name}`),
+        ].sort();
+        // The page comes first. It's listed by its folder, because the host redirects index.html.
+        const built = Object.keys(bundle)
+          .filter((name) => name !== 'index.html')
+          .sort();
+        const files = [WEB_BASE, ...[...built, ...publicFiles].map((f) => `${WEB_BASE}${f}`)];
+        const worker = readFileSync('src/pwa/sw.js', 'utf8');
+        const hash = createHash('sha256').update(worker);
+        for (const name of built) {
+          const item = bundle[name]!;
+          hash.update(name).update(item.type === 'chunk' ? item.code : item.source);
+        }
+        for (const name of publicFiles) hash.update(readFileSync(`public/${name}`));
+        const page = bundle['index.html'];
+        if (page?.type === 'asset') hash.update(page.source);
+        this.emitFile({
+          type: 'asset',
+          fileName: 'sw.js',
+          source: worker
+            .replace('__VERSION__', hash.digest('hex').slice(0, 12))
+            .replace('__FILES__', JSON.stringify(files)),
+        });
+      },
+    },
   };
 }
 
@@ -89,10 +141,10 @@ export default defineConfig(({ mode }): UserConfig => {
   // web, development and test
   return {
     base: WEB_BASE,
-    plugins: [preact(), siteFonts()],
+    plugins: [preact(), siteFonts(), installable()],
     build: { outDir: 'dist/web', emptyOutDir: true },
     test: {
-      include: ['src/**/*.test.ts', 'src/**/*.test.tsx'],
+      include: ['src/**/*.test.ts', 'src/**/*.test.tsx', 'scripts/**/*.test.mjs'],
       environment: 'node',
       coverage: {
         provider: 'v8',

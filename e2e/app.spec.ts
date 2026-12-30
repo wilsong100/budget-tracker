@@ -55,6 +55,8 @@ test('a spend takes one line, and can be undone', async ({ page }) => {
 
   // Quick amounts log in one tap, on the Spend tab too.
   await page.getByRole('link', { name: 'Spend' }).click();
+  // Today has a spend box too, so wait for the Spend screen before typing.
+  await expect(page.getByRole('heading', { name: 'Spend', exact: true })).toBeVisible();
   await page.getByRole('button', { name: 'Log £5' }).click();
   await expect(page.getByTestId('spend-list')).toContainText('£5.00');
   await page.getByRole('link', { name: 'Today' }).click();
@@ -65,6 +67,8 @@ test('categories are suggested from earlier spends', async ({ page }) => {
   await openApp(page);
   await completeSetup(page);
   await page.getByRole('link', { name: 'Spend' }).click();
+  // Today has a spend box too, so wait for the Spend screen before typing.
+  await expect(page.getByRole('heading', { name: 'Spend', exact: true })).toBeVisible();
 
   await page.getByLabel('Log a spend').fill('Tesco 23.10');
   await page.getByLabel('Log a spend').press('Enter');
@@ -81,6 +85,8 @@ test('every simple screen has an empty state that says what to do next', async (
   await completeSetup(page, []);
 
   await page.getByRole('link', { name: 'Spend' }).click();
+  // Today has a spend box too, so wait for the Spend screen before typing.
+  await expect(page.getByRole('heading', { name: 'Spend', exact: true })).toBeVisible();
   await expect(page.getByTestId('empty')).toContainText('Type what you spent');
   await page.getByRole('link', { name: 'Bills' }).click();
   await expect(page.getByTestId('empty')).toContainText('Add the bills');
