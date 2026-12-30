@@ -32,6 +32,8 @@ export interface StoredRecord {
   deleted: 0 | 1;
   /** The device that made the last change. */
   device_id: string;
+  /** For preferences only: when each field last changed, so they merge field by field. */
+  fieldHlc?: Record<string, string>;
 }
 
 export function isRecordType(value: unknown): value is RecordType {

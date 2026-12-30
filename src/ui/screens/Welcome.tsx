@@ -1,5 +1,7 @@
 import { Band } from '../components';
 import { HomeScreenGuide } from '../HomeScreenGuide';
+import { SyncStart } from '../SyncPanel';
+import { syncStatus } from '../sync';
 import { exampleHousehold } from '../example';
 import { save, stamp, today } from '../state';
 
@@ -18,13 +20,17 @@ export function Welcome({ onStart }: { onStart: () => void }) {
           <button type="button" class="btn btn-primary" onClick={onStart}>
             Set up my budget
           </button>
-          <button type="button" class="btn btn-quiet" onClick={() => void tryExample()}>
-            Try with example numbers
-          </button>
+          {/* Not once sync is connected: made-up numbers would go to the cloud. */}
+          {!syncStatus.value?.provider && (
+            <button type="button" class="btn btn-quiet" onClick={() => void tryExample()}>
+              Try with example numbers
+            </button>
+          )}
         </div>
       </Band>
       <div class="wrap">
         <HomeScreenGuide hasBudget={false} />
+        <SyncStart title="Use your budget from another device" />
         <div class="panel">
           <h2>Your budget stays on this device</h2>
           <p>

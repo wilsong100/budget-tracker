@@ -26,7 +26,7 @@ if (existsSync('dist/offline/budget.html')) {
 }
 
 // Any marker exported by src/sync must appear only in premium.js.
-const PREMIUM_MARKERS = ['PREMIUM_MODULE_VERSION'];
+const PREMIUM_MARKERS = ['PREMIUM_MODULE_VERSION', 'appDataFolder', 'dropboxapi'];
 const walk = (dir) =>
   readdirSync(dir, { withFileTypes: true }).flatMap((entry) =>
     entry.isDirectory() ? walk(join(dir, entry.name)) : [join(dir, entry.name)],

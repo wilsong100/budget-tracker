@@ -6,15 +6,20 @@ import { App } from './ui/App';
 import { keepLinkedBackupFresh } from './ui/backup';
 import { startRouter } from './ui/router';
 import { phase, start } from './ui/state';
+import { startSync, takeSignInReturn } from './ui/sync';
 import './ui/styles.css';
 
 const root = document.getElementById('app');
 if (root) {
   document.body.dataset['build'] = buildTarget();
+  const signInReturn = takeSignInReturn();
   startRouter();
   render(<App />, root);
   void start().then(() => {
-    if (phase.value !== 'unavailable') keepLinkedBackupFresh();
+    if (phase.value !== 'unavailable') {
+      keepLinkedBackupFresh();
+      void startSync(signInReturn);
+    }
     // Ask again once installed: browsers grant persistent storage more readily then.
     if (phase.value === 'ready' && isStandalone()) void requestPersistentStorage();
     document.body.dataset['ready'] = 'true';

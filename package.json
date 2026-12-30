@@ -21,6 +21,7 @@
     "format": "prettier --write .",
     "typecheck": "tsc --noEmit -p tsconfig.json && tsc --noEmit -p tsconfig.node.json",
     "check:build": "node scripts/check-build.mjs",
+    "try:sync": "npm run build:web && npm run build:premium && node -e \"require('node:fs').copyFileSync('dist/premium/premium.js', 'dist/web/premium.js')\" && vite preview --mode web --port 4173 --strictPort",
     "build:harness": "vite build --mode harness",
     "harness": "vite --open /budget-planner/dev/storage-harness.html"
   },

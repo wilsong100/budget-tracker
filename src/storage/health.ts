@@ -1,5 +1,13 @@
 /** The storage health chip, which is always on screen (docs/PLAN.md, Differentiator 1). */
-export type HealthKind = 'saved' | 'synced' | 'unprotected' | 'private' | 'unavailable';
+export type HealthKind =
+  | 'saved'
+  | 'synced'
+  | 'syncing'
+  | 'offline'
+  | 'reconnect'
+  | 'unprotected'
+  | 'private'
+  | 'unavailable';
 
 export interface Health {
   kind: HealthKind;
@@ -14,7 +22,12 @@ export interface HealthInput {
   /** Result of navigator.storage.persisted(); null where the browser can't say. */
   persisted: boolean | null;
   /** Null when sync is off. */
-  sync: { lastSyncedAt: number | null } | null;
+  sync: {
+    lastSyncedAt: number | null;
+    /** What sync is doing, if it isn't simply up to date. */
+    state?: 'off' | 'idle' | 'syncing' | 'offline' | 'reconnect' | 'choose' | 'error';
+    provider?: string;
+  } | null;
 }
 
 export function storageHealth(input: HealthInput, now: number): Health {
@@ -27,6 +40,15 @@ export function storageHealth(input: HealthInput, now: number): Health {
   }
   if (input.privateMode)
     return { kind: 'private', message: 'Private window: nothing will be kept', tone: 'bad' };
+  if (input.sync?.state === 'syncing') return { kind: 'syncing', message: 'Syncing…', tone: 'ok' };
+  if (input.sync?.state === 'offline') {
+    return { kind: 'offline', message: 'Offline – changes saved on this device', tone: 'ok' };
+  }
+  if (input.sync?.state === 'reconnect') {
+    return { kind: 'reconnect', message: `Reconnect ${input.sync.provider}`, tone: 'warn' };
+  }
+  if (input.sync?.state === 'error')
+    return { kind: 'saved', message: 'Saved here, but not synced', tone: 'warn' };
   if (input.sync && input.sync.lastSyncedAt !== null) {
     return {
       kind: 'synced',
