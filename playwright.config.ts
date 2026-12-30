@@ -26,9 +26,11 @@ export default defineConfig({
   ],
   webServer: [
     {
-      command: `npm run build:web && npm run build:offline && npx vite preview --mode web --port ${PORT} --strictPort`,
+      command: `npm run build:web && npm run build:offline && npm run build:premium && npx vite preview --mode web --port ${PORT} --strictPort`,
       url: `http://localhost:${PORT}/budget-planner/`,
       reuseExistingServer: !process.env.CI,
+      // Stand-in client ids, so both providers are offered in tests.
+      env: { VITE_GOOGLE_CLIENT_ID: 'test-google', VITE_DROPBOX_APP_KEY: 'test-dropbox' },
     },
     {
       // Test pages that are never published (dev/), e.g. the storage harness.

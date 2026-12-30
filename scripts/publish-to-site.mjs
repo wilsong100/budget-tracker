@@ -17,7 +17,8 @@ readFileSync('dist/web/index.html');
 
 const app = join(root, 'site/budget-planner');
 rmSync(app, { recursive: true, force: true });
-cpSync('dist/web', app, { recursive: true });
+// A local sync trial leaves premium.js beside the web app: it must never go under site/.
+cpSync('dist/web', app, { recursive: true, filter: (from) => !from.endsWith('premium.js') });
 mkdirSync(join(root, 'worker/budget-planner'), { recursive: true });
 writeFileSync(join(root, 'worker/budget-planner/premium.js'), premium);
 writeFileSync(homePath, home);

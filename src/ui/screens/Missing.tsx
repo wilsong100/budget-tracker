@@ -1,6 +1,7 @@
 import { useState } from 'preact/hooks';
 import { Restore } from '../backup';
 import { Band } from '../components';
+import { SyncStart } from '../SyncPanel';
 
 /**
  * The database is empty but this browser has held a budget (docs/PLAN.md, rule 7). Don't
@@ -24,13 +25,7 @@ export function Missing({ onStartAgain }: { onStartAgain: () => void }) {
           </p>
           <Restore />
         </section>
-        <section class="panel" aria-labelledby="sync-h">
-          <h2 id="sync-h">Reconnect sync</h2>
-          <p class="muted">
-            Sync through your own Google Drive or Dropbox is coming soon. When it’s on, your budget
-            comes back from there.
-          </p>
-        </section>
+        <SyncStart title="Reconnect sync" />
         <section class="panel">
           {sure ? (
             <div class="actions">

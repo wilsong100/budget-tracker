@@ -13,6 +13,7 @@ import {
   storageHealth,
   type Change,
   type Health,
+  type HealthInput,
   type StorageProbe,
   type StoredRecord,
 } from '../storage';
@@ -64,13 +65,24 @@ export function requireStore(): BudgetStore {
   return store;
 }
 
+let syncHealth: HealthInput['sync'] = null;
+
+export function setSyncHealth(value: HealthInput['sync']): void {
+  syncHealth = value;
+  if (value) backupReminder.value = false;
+  refreshHealth();
+}
+
+/** Filled in by sync.ts when sync is available. */
+export const hooks: { beforeClear?: () => Promise<void> } = {};
+
 function refreshHealth(): void {
   health.value = storageHealth(
     {
       available: store !== null,
       privateMode: probe.privateMode,
       persisted: probe.persisted,
-      sync: null,
+      sync: syncHealth,
     },
     Date.now(),
   );
@@ -85,7 +97,7 @@ async function refreshReminder(records: readonly StoredRecord[]): Promise<void> 
     needsBackupReminder(
       {
         hasData: records.some((r) => r.deleted === 0),
-        syncOn: false,
+        syncOn: syncHealth !== null,
         lastBackupAt: lastBackupAt ?? null,
         snoozedUntil: snoozedUntil ?? null,
       },
@@ -118,7 +130,10 @@ function watchToday(): void {
     const now = todayInLondon(Date.now());
     if (now !== today.value) today.value = now;
   };
-  setInterval(tick, 30_000);
+  setInterval(() => {
+    tick();
+    refreshHealth(); // "Synced 2 min ago" moves on by itself.
+  }, 30_000);
   document.addEventListener('visibilitychange', tick);
 }
 
@@ -201,8 +216,14 @@ export async function askToPersist(): Promise<void> {
 }
 
 /** Removes every record in one change (a snapshot is kept first), e.g. to clear the example. */
-export function clearEverything(): Promise<boolean> {
-  return save((s) => s.restoreRecords([]));
+export async function clearEverything(): Promise<boolean> {
+  await hooks.beforeClear?.();
+  return save(async (s) => {
+    // Even if the sync module never loaded: these deletions must not reach other devices.
+    await s.forgetSync();
+    setSyncHealth(null);
+    await s.wipe();
+  });
 }
 
 export async function snoozeBackupReminder(): Promise<void> {

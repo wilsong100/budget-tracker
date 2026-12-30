@@ -9,6 +9,7 @@ import {
 } from '../../domain';
 import { timeAgo, type SnapshotSummary } from '../../storage';
 import { buildTarget } from '../../build-target';
+import { SyncPanel } from '../SyncPanel';
 import { HomeScreenGuide } from '../HomeScreenGuide';
 import { BackupButton, Restore, describeSummary } from '../backup';
 import { Band, Field, MoneyInput, TextInput, WhatsThis } from '../components';
@@ -51,6 +52,7 @@ export function Settings() {
         <HomeScreenGuide hasBudget />
         <PayPanel />
         <SafetyPanel />
+        <SyncPanel example={prefs.example} />
         <CategoriesPanel />
         <AppearancePanel />
         <section class="panel" aria-labelledby="advanced-h">
@@ -253,6 +255,7 @@ function SafetyPanel() {
                   <span class="muted small">
                     {describeSummary({ counts: s.counts, lastChange: null })}
                     {s.reason === 'beforeRestore' ? ' · before a restore' : ''}
+                    {s.reason === 'beforeSync' ? ' · before a sync' : ''}
                   </span>
                 </span>
                 <button
@@ -429,8 +432,9 @@ function DangerPanel() {
       {confirming ? (
         <div class="callout" role="alertdialog" aria-labelledby="danger-q">
           <p id="danger-q">
-            Delete your budget from this device? A copy is kept for a month under “Undo a bad day”,
-            here in Settings, once you set up again.
+            Delete your budget from this device? Sync is turned off first, so other devices and your
+            cloud copy keep theirs. A copy is kept for a month under “Undo a bad day”, here in
+            Settings, once you set up again.
           </p>
           <div class="actions">
             <button

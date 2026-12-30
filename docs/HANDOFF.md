@@ -4,8 +4,9 @@ Written 2026-12-30.
 
 ## Where things stand
 
-- Phases 0–4 are squash-merged into `main` (PRs #1–#5). Phase 5 is on `phase-5-installable-web-app`; check `gh pr list` for its state.
-- Phase 6 (sync through Google Drive or Dropbox) is next. See `docs/PLAN.md`.
+- Phases 0–5 are merged and the planner is live at alltheboringstuff.co.uk/budget-planner/. Phase 6 is on `phase-6-sync`; check `gh pr list`.
+- Phase 6 isn't done until sync passes against real Drive and Dropbox test accounts (see README).
+- Next is Phase 7 (licensing): the Worker must serve `premium.js` only with a valid token. Until then it returns 501 and sync is hidden.
 
 ## How the user works
 
@@ -16,18 +17,19 @@ Written 2026-12-30.
 
 ## Waiting on the user
 
-- Create the `DECISION_TOOLS_TOKEN` secret: a fine-grained token for `wilsong100/decision-tools` with Contents and Pull requests read/write. Until then the publish workflow fails on `main`.
-- Commit the uncommitted restyle in `decision-tools` before merging the publish PR, or `site/index.html` will conflict. Don't touch that working tree without being asked.
-- The disclaimer page says the free tools set no cookies. The planner sets one (`budget_planner_has_data=1`, the missing-data guard).
-- Check offline use and install on a real Android phone and iPhone once the site PR is merged.
-- For Phase 6: Google and Dropbox developer apps (public client IDs) and test accounts.
+- Google and Dropbox developer apps (public client ids) and test accounts.
+- Real Android and iPhone install and offline check.
+- The disclaimer page will need to describe sync before it is switched on.
 
 ## Planned features with no screen yet
 
-ISA allowance tracker (`isaAllowance` exists in the domain), online refresh of bank holidays, per-payday override. None is named in a later phase.
+ISA allowance tracker (`isaAllowance` exists in the domain), online refresh of bank holidays, per-payday override.
 
-## Notes for Phase 6
+## Notes
 
-- The service worker (`src/pwa/sw.js`) only serves the files listed at build time. `premium.js` is not among them and must not be cached without thought about licence expiry.
-- On iPhone the Home Screen app's storage is separate from Safari's.
-- Today and Spend both have a "Log a spend" box. In e2e tests, wait for the Spend heading before typing.
+- Google tokens last an hour with no refresh token, so users see "Reconnect Google Drive". Google calls the redirect token flow legacy.
+- "Delete my budget" uses `store.wipe()`, which leaves no tombstones. Never clear a budget with tombstones: sync carries them to every device.
+- A reconnect only resumes if the account id matches.
+- Device names come from each device's own file; there is no separate `manifest.json`.
+- On iPhone the Home Screen app's storage is separate from Safari's, and a sign-in redirect may open in Safari. Check on a real phone.
+- In e2e tests, block service worker registration rather than the whole API, and wait for the Spend heading before typing.

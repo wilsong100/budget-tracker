@@ -27,6 +27,8 @@ function read(): Route {
 export const route = signal<Route>(read());
 
 export function startRouter(): void {
+  // The address may have been tidied since this module loaded, e.g. after signing in to sync.
+  route.value = read();
   window.addEventListener('hashchange', () => {
     route.value = read();
     window.scrollTo(0, 0);

@@ -4,6 +4,7 @@ import { createBackup, digestRecords, type BackupFile } from './backup';
 import { canonicalJson, type Json } from './canonicalJson';
 import { decodeHlc, encodeHlc, receiveHlc, tickHlc, type Hlc } from './hlc';
 import type { DataMarker } from './marker';
+import { FIELD_MERGED_IDS, mergeRecords, stampFields } from './merge';
 import { MIGRATIONS, SchemaError, migrateRecords, type MigrationSet } from './migrations';
 import { isRecordType, type RecordType, type StoredRecord } from './records';
 import { snapshotIdsToDelete, type SnapshotInfo, type SnapshotReason } from './snapshots';
@@ -26,6 +27,8 @@ export type MetaKey =
   | 'lastBackupAt'
   | 'backupSnoozedUntil'
   | 'persisted'
+  | 'sync'
+  | 'syncSignIn'
   | 'linkedBackupFile';
 
 interface MetaRow {
@@ -87,6 +90,9 @@ export interface Change {
   /** Leave out to create a record; give an existing id to replace its data. */
   id?: string;
 }
+
+/** More incoming changes than this and a copy is kept first. */
+const SNAPSHOT_BEFORE = 50;
 
 /** A write to issue inside a transaction. */
 type Write = () => Promise<unknown>;
@@ -223,6 +229,7 @@ export class BudgetStore {
       const snapshot = await this.prepareDailySnapshot();
       const ids = changes.flatMap((c) => (c.id === undefined ? [] : [c.id]));
       const existing = await this.db.records.bulkGet(ids);
+      const byId = new Map(existing.flatMap((r) => (r ? [[r.id, r] as const] : [])));
       for (const [i, record] of existing.entries()) {
         const change = changes.find((c) => c.id === ids[i])!;
         if (record && record.type !== change.type) {
@@ -232,13 +239,19 @@ export class BudgetStore {
       let clock = await this.readClock();
       const records = changes.map((change): StoredRecord => {
         clock = tickHlc(clock, this.now(), this.deviceId);
+        const hlc = encodeHlc(clock);
+        const id = change.id ?? uuidv7(this.now(), this.random);
+        const fieldHlc = FIELD_MERGED_IDS.includes(id)
+          ? stampFields(byId.get(id), change.data, hlc)
+          : undefined;
         return {
-          id: change.id ?? uuidv7(this.now(), this.random),
+          id,
           type: change.type,
           data: change.data,
-          hlc: encodeHlc(clock),
+          hlc,
           deleted: 0,
           device_id: this.deviceId,
+          ...(fieldHlc ? { fieldHlc } : {}),
         };
       });
       await issue([...snapshot, ...this.recordWrites(records), this.clockWrite(clock!)]);
@@ -320,6 +333,11 @@ export class BudgetStore {
     return (await this.db.meta.get(key))?.value;
   }
 
+  /** Forgets this device's sync account, without needing the sync module to be loaded. */
+  async forgetSync(): Promise<void> {
+    await this.db.meta.bulkDelete(['sync', 'syncSignIn']);
+  }
+
   async setMeta(
     key: Exclude<MetaKey, 'deviceId' | 'hlc' | 'schemaVersion' | 'lastSnapshotDay'>,
     value: unknown,
@@ -377,7 +395,10 @@ export class BudgetStore {
       ];
       const changed = wanted.map((record) => {
         clock = tickHlc(clock, this.now(), this.deviceId);
-        return { ...record, hlc: encodeHlc(clock), device_id: this.deviceId };
+        const hlc = encodeHlc(clock);
+        // A restore is deliberate, so every field of it is new.
+        const fieldHlc = record.fieldHlc ? stampFields(undefined, record.data, hlc) : undefined;
+        return { ...record, hlc, device_id: this.deviceId, ...(fieldHlc ? { fieldHlc } : {}) };
       });
       const snapshot = await this.snapshotWrites(
         'beforeRestore',
@@ -391,6 +412,105 @@ export class BudgetStore {
       ]);
     });
     this.committed();
+  }
+
+  // ---- sync ----
+
+  /**
+   * Takes in records from another device, in one change. Each is merged with ours, so this is
+   * safe to repeat. Nothing goes in the outbox: these changes aren't ours to send.
+   */
+  async applyRemote(incoming: readonly StoredRecord[]): Promise<number> {
+    const applied = await this.db.transaction('rw', this.allTables, async () => {
+      const existing = await this.db.records.bulkGet(incoming.map((r) => r.id));
+      const changed = incoming.flatMap((remote, i) => {
+        const local = existing[i];
+        if (!local) return [remote];
+        const merged = mergeRecords(local, remote);
+        return canonicalJson(merged) === canonicalJson(local) ? [] : [merged];
+      });
+      let clock = await this.readClock();
+      for (const record of incoming)
+        clock = receiveHlc(clock, decodeHlc(record.hlc), this.now(), this.deviceId);
+      if (changed.length === 0) return 0;
+      const snapshot =
+        changed.length > SNAPSHOT_BEFORE
+          ? await this.snapshotWrites(
+              'beforeSync',
+              await this.db.records.toArray(),
+              this.migrations.currentVersion,
+            )
+          : await this.prepareDailySnapshot();
+      await issue([...snapshot, () => this.db.records.bulkPut(changed), this.clockWrite(clock!)]);
+      return changed.length;
+    });
+    if (applied) this.committed();
+    return applied;
+  }
+
+  /**
+   * Makes this device match the cloud, keeping a copy of what it had. Unlike a restore this
+   * changes nothing for other devices: nothing is re-stamped or queued to send.
+   */
+  async replaceWithRemote(records: readonly StoredRecord[]): Promise<void> {
+    await this.db.transaction('rw', this.allTables, async () => {
+      const current = await this.db.records.toArray();
+      const snapshot =
+        current.length > 0
+          ? await this.snapshotWrites('beforeSync', current, this.migrations.currentVersion)
+          : [];
+      let clock = await this.readClock();
+      for (const record of records)
+        clock = receiveHlc(clock, decodeHlc(record.hlc), this.now(), this.deviceId);
+      await issue([
+        ...snapshot,
+        () => this.db.records.clear(),
+        () => this.db.outbox.clear(),
+        () => this.db.records.bulkPut([...records]),
+        ...(clock ? [this.clockWrite(clock)] : []),
+      ]);
+    });
+    this.committed();
+  }
+
+  /** Keeps a copy of the budget as it is now, before sync changes anything. */
+  async snapshot(): Promise<void> {
+    await this.db.transaction('rw', this.allTables, async () => {
+      const current = await this.db.records.toArray();
+      if (current.length === 0) return;
+      await issue(await this.snapshotWrites('beforeSync', current, this.migrations.currentVersion));
+    });
+  }
+
+  /** The newest outbox entry, or 0 when nothing is waiting to be sent. */
+  async outboxHead(): Promise<number> {
+    return (await this.db.outbox.orderBy(':id').last())?.seq ?? 0;
+  }
+
+  /** Forgets entries that have been sent. Later changes stay queued. */
+  async clearOutbox(upTo: number): Promise<void> {
+    await this.db.outbox.where(':id').belowOrEqual(upTo).delete();
+  }
+
+  // ---- deleting everything ----
+
+  /**
+   * "Delete my budget": removes it from this device, keeping a copy under "Undo a bad day".
+   * Unlike deleting one thing this leaves no tombstones, which sync would later carry to the
+   * other devices, and the marker goes too, so an empty database isn't taken for a lost one.
+   */
+  async wipe(): Promise<void> {
+    await this.db.transaction('rw', this.allTables, async () => {
+      const current = await this.db.records.toArray();
+      const snapshot =
+        current.length > 0
+          ? await this.snapshotWrites('beforeRestore', current, this.migrations.currentVersion)
+          : [];
+      await issue([...snapshot, () => this.db.records.clear(), () => this.db.outbox.clear()]);
+    });
+    this.marker?.clear();
+    this.channel?.postMessage('changed');
+    this.emit();
   }
 
   // ---- snapshots ----

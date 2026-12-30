@@ -127,3 +127,16 @@ describe('startupState', () => {
     expect(startupState({ recordCount: 0, markerPresent: true })).toBe('missing');
   });
 });
+
+describe('the chip while sync is on', () => {
+  const base = { available: true, privateMode: false, persisted: false };
+  const chip = (state: 'syncing' | 'offline' | 'reconnect' | 'error') =>
+    storageHealth({ ...base, sync: { lastSyncedAt: 0, state, provider: 'Dropbox' } }, 0).message;
+
+  it('says what sync is doing', () => {
+    expect(chip('syncing')).toBe('Syncing…');
+    expect(chip('offline')).toBe('Offline – changes saved on this device');
+    expect(chip('reconnect')).toBe('Reconnect Dropbox');
+    expect(chip('error')).toBe('Saved here, but not synced');
+  });
+});

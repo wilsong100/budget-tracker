@@ -1,6 +1,6 @@
 import { addDays, dayOfWeek, type IsoDate } from '../domain';
 
-export type SnapshotReason = 'daily' | 'migration' | 'beforeRestore';
+export type SnapshotReason = 'daily' | 'migration' | 'beforeRestore' | 'beforeSync';
 
 export interface SnapshotInfo {
   id: string;
