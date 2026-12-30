@@ -8,6 +8,8 @@ import {
   type Region,
 } from '../../domain';
 import { timeAgo, type SnapshotSummary } from '../../storage';
+import { buildTarget } from '../../build-target';
+import { HomeScreenGuide } from '../HomeScreenGuide';
 import { BackupButton, Restore, describeSummary } from '../backup';
 import { Band, Field, MoneyInput, TextInput, WhatsThis } from '../components';
 import {
@@ -46,6 +48,7 @@ export function Settings() {
             </button>
           </div>
         )}
+        <HomeScreenGuide hasBudget />
         <PayPanel />
         <SafetyPanel />
         <CategoriesPanel />
@@ -69,6 +72,15 @@ export function Settings() {
           {advanced && <AdvancedOptions />}
         </section>
         <DangerPanel />
+        <p class="muted small">
+          This is a planning tool, not financial advice.
+          {buildTarget() === 'web' && (
+            <>
+              {' '}
+              <a href="/disclaimer/">Disclaimer and privacy</a>
+            </>
+          )}
+        </p>
       </div>
     </main>
   );

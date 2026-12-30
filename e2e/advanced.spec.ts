@@ -171,6 +171,8 @@ test('the month review compares planned with actual spending by category', async
   await openApp(page);
   await completeSetup(page);
   await page.getByRole('link', { name: 'Spend' }).click();
+  // Today has a spend box too, so wait for the Spend screen before typing.
+  await expect(page.getByRole('heading', { name: 'Spend', exact: true })).toBeVisible();
   await page.getByLabel('Log a spend').fill('Tesco 23.10');
   await page.getByLabel('Log a spend').press('Enter');
   await page.getByLabel('Category for Tesco', { exact: true }).selectOption('Groceries');

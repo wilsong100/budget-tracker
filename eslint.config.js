@@ -15,6 +15,11 @@ export default tseslint.config(
     languageOptions: { globals: { ...globals.node } },
   },
   {
+    // The service worker template: the build fills in __FILES__.
+    files: ['src/pwa/sw.js'],
+    languageOptions: { globals: { ...globals.serviceworker, __FILES__: 'readonly' } },
+  },
+  {
     // src/domain is pure: no DOM, no storage, no network (CLAUDE.md).
     files: ['src/domain/**/*.ts'],
     languageOptions: { globals: {} },
